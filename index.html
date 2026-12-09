@@ -1,0 +1,219 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>JaxGPT Admin</title>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:#101014;color:#f5f3ff;font-family:Arial,sans-serif;min-height:100vh;padding:30px}
+main{max-width:900px;margin:auto}
+h1{font-size:30px;margin-bottom:8px}
+.sub{color:#aaa5bd;margin-bottom:30px}
+.card{background:#1a1922;border:1px solid #302d3d;border-radius:16px;padding:24px;margin-bottom:20px}
+input,select,button{width:100%;padding:14px;border-radius:9px;border:1px solid #383447;background:#111018;color:white;font-size:15px;margin-top:10px}
+button{background:#8055ed;border:0;font-weight:bold;cursor:pointer}
+button:hover{background:#956eff}
+button.secondary{background:#353143}
+label{display:block;margin-top:18px;color:#c9c4d7;font-size:14px}
+.hidden{display:none}
+#status{margin-top:15px;color:#c5aaff;white-space:pre-wrap}
+table{width:100%;border-collapse:collapse;margin-top:18px}
+th,td{text-align:left;padding:13px;border-bottom:1px solid #383447;font-size:14px}
+th{color:#aaa5bd}
+.plan{color:#c3a5ff;font-weight:bold}
+.userlist{overflow-x:auto}
+.small{color:#aaa5bd;font-size:13px;margin-top:10px}
+.top{display:flex;justify-content:space-between;align-items:center;gap:15px;flex-wrap:wrap}
+.top button{width:auto;margin:0}
+</style>
+</head>
+<body>
+<main>
+<div class="top">
+<div>
+<h1>JaxGPT Admin</h1>
+<p class="sub">Membership management dashboard</p>
+</div>
+</div>
+
+<section id="login" class="card">
+<h2>Administrator Login</h2>
+<label>Email</label>
+<input id="email" type="email" placeholder="Your JaxGPT email">
+<label>Password</label>
+<input id="password" type="password" placeholder="Your password">
+<button id="loginBtn" onclick="login()">Sign In</button>
+<p id="loginStatus"></p>
+</section>
+
+<section id="dashboard" class="hidden">
+<div class="card">
+<div class="top">
+<h2>Manage Memberships</h2>
+<button class="secondary" onclick="logout()">Sign Out</button>
+</div>
+
+<label>User email</label>
+<input id="targetEmail" type="email" placeholder="user@example.com">
+
+<label>Membership plan</label>
+<select id="plan">
+<option value="free">Free</option>
+<option value="pro">Pro</option>
+<option value="premium">Premium</option>
+</select>
+
+<button onclick="setPlan()">Update Membership</button>
+<p id="status"></p>
+</div>
+
+<div class="card">
+<div class="top">
+<h2>Registered Users</h2>
+<button onclick="loadUsers()">Refresh</button>
+</div>
+<div class="userlist">
+<table>
+<thead><tr><th>Email</th><th>Plan</th><th>Joined</th></tr></thead>
+<tbody id="users">
+<tr><td colspan="3">Loading...</td></tr>
+</tbody>
+</table>
+</div>
+</div>
+</section>
+</main>
+
+<script>
+const SUPABASE_URL="https://xhpdqmfcfnhfjlimxlpw.supabase.co";
+const SUPABASE_KEY="sb_publishable_SYcw9qHsMgJ_Vgg9lM94Ug_yjuD2oNO";
+const API_URL="https://jaxgpt.onrender.com";
+
+const supabaseClient=supabase.createClient(
+SUPABASE_URL,
+SUPABASE_KEY
+);
+
+let session=null;
+
+async function login(){
+const status=document.getElementById("loginStatus");
+status.textContent="Signing in...";
+
+const {data,error}=await supabaseClient.auth.signInWithPassword({
+email:document.getElementById("email").value.trim(),
+password:document.getElementById("password").value
+});
+
+if(error){
+status.textContent=error.message;
+return;
+}
+
+session=data.session;
+document.getElementById("login").classList.add("hidden");
+document.getElementById("dashboard").classList.remove("hidden");
+await loadUsers();
+}
+
+async function logout(){
+await supabaseClient.auth.signOut();
+session=null;
+document.getElementById("dashboard").classList.add("hidden");
+document.getElementById("login").classList.remove("hidden");
+}
+
+async function adminRequest(path,options={}){
+if(!session)throw new Error("Please sign in again.");
+
+const response=await fetch(API_URL+path,{
+...options,
+headers:{
+"Content-Type":"application/json",
+"Authorization":"Bearer "+session.access_token,
+...(options.headers||{})
+}
+});
+
+const data=await response.json();
+
+if(!response.ok)throw new Error(data.error||"Request failed.");
+
+return data;
+}
+
+async function setPlan(){
+const status=document.getElementById("status");
+status.textContent="Updating membership...";
+
+try{
+const result=await adminRequest("/admin/set-plan",{
+method:"POST",
+body:JSON.stringify({
+email:document.getElementById("targetEmail").value.trim(),
+plan:document.getElementById("plan").value
+})
+});
+
+status.textContent=result.message;
+await loadUsers();
+}catch(error){
+status.textContent=error.message;
+}
+}
+
+async function loadUsers(){
+const table=document.getElementById("users");
+table.innerHTML="<tr><td colspan='3'>Loading...</td></tr>";
+
+try{
+const result=await adminRequest("/admin/users");
+
+table.innerHTML="";
+
+if(!result.users.length){
+table.innerHTML="<tr><td colspan='3'>No users found.</td></tr>";
+return;
+}
+
+result.users.forEach(user=>{
+const row=document.createElement("tr");
+
+const email=document.createElement("td");
+email.textContent=user.email||"Unknown";
+
+const plan=document.createElement("td");
+plan.textContent=(user.plan||"free").toUpperCase();
+plan.className="plan";
+
+const joined=document.createElement("td");
+joined.textContent=user.created_at
+?new Date(user.created_at).toLocaleDateString()
+:"Unknown";
+
+row.append(email,plan,joined);
+table.appendChild(row);
+});
+
+}catch(error){
+table.innerHTML="";
+const row=document.createElement("tr");
+const cell=document.createElement("td");
+cell.colSpan=3;
+cell.textContent=error.message;
+row.appendChild(cell);
+table.appendChild(row);
+}
+}
+
+supabaseClient.auth.onAuthStateChange((event,newSession)=>{
+if(event==="SIGNED_OUT"){
+session=null;
+}
+});
+</script>
+</body>
+</html>
