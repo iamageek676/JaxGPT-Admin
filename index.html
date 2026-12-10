@@ -25,9 +25,12 @@ th,td{text-align:left;padding:13px;border-bottom:1px solid #383447;font-size:14p
 th{color:#aaa5bd}
 .plan{color:#c3a5ff;font-weight:bold}
 .userlist{overflow-x:auto}
-.small{color:#aaa5bd;font-size:13px;margin-top:10px}
 .top{display:flex;justify-content:space-between;align-items:center;gap:15px;flex-wrap:wrap}
 .top button{width:auto;margin:0}
+tr.user-row{cursor:pointer}
+tr.user-row:hover{background:#292536}
+tr.selected{background:#302747}
+.small{color:#aaa5bd;font-size:13px;margin-top:10px}
 </style>
 </head>
 <body>
@@ -56,8 +59,9 @@ th{color:#aaa5bd}
 <button class="secondary" onclick="logout()">Sign Out</button>
 </div>
 
-<label>User email</label>
-<input id="targetEmail" type="email" placeholder="user@example.com">
+<label>Selected user</label>
+<input id="targetEmail" type="text" placeholder="Select a user from the list below" readonly>
+<input id="targetUserId" type="hidden">
 
 <label>Membership plan</label>
 <select id="plan">
@@ -68,6 +72,7 @@ th{color:#aaa5bd}
 
 <button onclick="setPlan()">Update Membership</button>
 <p id="status"></p>
+<p class="small">Select a user in the Registered Users table before updating their plan.</p>
 </div>
 
 <div class="card">
@@ -92,11 +97,7 @@ const SUPABASE_URL="https://xhpdqmfcfnhfjlimxlpw.supabase.co";
 const SUPABASE_KEY="sb_publishable_SYcw9qHsMgJ_Vgg9lM94Ug_yjuD2oNO";
 const API_URL="https://jaxgpt.onrender.com";
 
-const supabaseClient=supabase.createClient(
-SUPABASE_URL,
-SUPABASE_KEY
-);
-
+const supabaseClient=supabase.createClient(SUPABASE_URL,SUPABASE_KEY);
 let session=null;
 
 async function login(){
@@ -124,6 +125,8 @@ await supabaseClient.auth.signOut();
 session=null;
 document.getElementById("dashboard").classList.add("hidden");
 document.getElementById("login").classList.remove("hidden");
+document.getElementById("targetEmail").value="";
+document.getElementById("targetUserId").value="";
 }
 
 async function adminRequest(path,options={}){
@@ -139,26 +142,42 @@ headers:{
 });
 
 const data=await response.json();
-
 if(!response.ok)throw new Error(data.error||"Request failed.");
-
 return data;
+}
+
+function selectUser(user,row){
+document.querySelectorAll("#users tr").forEach(r=>r.classList.remove("selected"));
+row.classList.add("selected");
+
+document.getElementById("targetEmail").value=user.email||"Unknown";
+document.getElementById("targetUserId").value=user.id||"";
+document.getElementById("plan").value=user.plan||"free";
+document.getElementById("status").textContent="Selected "+(user.email||"user")+".";
 }
 
 async function setPlan(){
 const status=document.getElementById("status");
+const userId=document.getElementById("targetUserId").value;
+const plan=document.getElementById("plan").value;
+
+if(!userId){
+status.textContent="Please select a user from the Registered Users table first.";
+return;
+}
+
 status.textContent="Updating membership...";
 
 try{
 const result=await adminRequest("/admin/set-plan",{
 method:"POST",
 body:JSON.stringify({
-email:document.getElementById("targetEmail").value.trim(),
-plan:document.getElementById("plan").value
+userId:userId,
+plan:plan
 })
 });
 
-status.textContent=result.message;
+status.textContent=result.message||"Membership updated successfully!";
 await loadUsers();
 }catch(error){
 status.textContent=error.message;
@@ -171,16 +190,16 @@ table.innerHTML="<tr><td colspan='3'>Loading...</td></tr>";
 
 try{
 const result=await adminRequest("/admin/users");
-
 table.innerHTML="";
 
-if(!result.users.length){
+if(!result.users||!result.users.length){
 table.innerHTML="<tr><td colspan='3'>No users found.</td></tr>";
 return;
 }
 
 result.users.forEach(user=>{
 const row=document.createElement("tr");
+row.className="user-row";
 
 const email=document.createElement("td");
 email.textContent=user.email||"Unknown";
@@ -195,6 +214,7 @@ joined.textContent=user.created_at
 :"Unknown";
 
 row.append(email,plan,joined);
+row.addEventListener("click",()=>selectUser(user,row));
 table.appendChild(row);
 });
 
@@ -210,9 +230,7 @@ table.appendChild(row);
 }
 
 supabaseClient.auth.onAuthStateChange((event,newSession)=>{
-if(event==="SIGNED_OUT"){
-session=null;
-}
+if(event==="SIGNED_OUT")session=null;
 });
 </script>
 </body>
